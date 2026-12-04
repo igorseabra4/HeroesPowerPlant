@@ -13,9 +13,9 @@ namespace HeroesPowerPlant
     {
         private MainForm.MainForm mainForm;
 
-        public HashSet<string> filePaths = new HashSet<string>();
-        public HashSet<string> ObjectDFFNames = new HashSet<string>();
-        public Dictionary<string, RenderWareModelFile> DFFModels = new Dictionary<string, RenderWareModelFile>();
+        public HashSet<string> filePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> ObjectDFFNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, RenderWareModelFile> DFFModels = new Dictionary<string, RenderWareModelFile>(StringComparer.OrdinalIgnoreCase);
 
         public DFFRenderer(MainForm.MainForm mainForm)
         {
@@ -32,14 +32,16 @@ namespace HeroesPowerPlant
         public void AddDFFFiles(IEnumerable<string> fileNames)
         {
             List<string> missingFiles = new List<string>();
+            List<string> loadedFiles = new List<string>();
+            List<RenderWareModelFile> newModels = new List<RenderWareModelFile>();
+            HashSet<string> objectDFFNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (ObjectEntry o in LayoutEditorSystem.GetAllObjectEntries())
                 if (o.ModelNames != null)
                     foreach (string[] s2 in o.ModelNames)
                         foreach (string s in s2)
-                            if (!ObjectDFFNames.Contains(s))
-                                ObjectDFFNames.Add(s);
+                            objectDFFNames.Add(s);
 
-            foreach (string s in fileNames)
+            foreach (string s in new List<string>(fileNames))
             {
                 if (!File.Exists(s))
                 {
@@ -47,51 +49,57 @@ namespace HeroesPowerPlant
                     continue;
                 }
 
-                if (!filePaths.Contains(s))
-                    filePaths.Add(s);
-
-                AddDFFFiles(s);
+                loadedFiles.Add(s);
+                AddDFFFiles(s, objectDFFNames, null, newModels);
             }
 
-            foreach (var v in mainForm.LayoutEditors)
-                v.UpdateAllMatrices();
+            InvokeOnMainForm(() =>
+            {
+                ObjectDFFNames.UnionWith(objectDFFNames);
+                filePaths.UnionWith(loadedFiles);
+                AddModels(newModels);
 
-            mainForm.ReapplyTextures();
+                foreach (var v in mainForm.LayoutEditors)
+                    v.UpdateAllMatrices();
+
+                mainForm.ReapplyTextures();
+            });
+
             if (missingFiles.Count > 0)
             {
                 MessageBox.Show("Missing models:\n" + string.Join(Environment.NewLine, missingFiles), "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
-        private void AddDFFFiles(string fileName)
+        private void InvokeOnMainForm(Action action)
+        {
+            if (mainForm.InvokeRequired)
+                mainForm.Invoke(action);
+            else
+                action();
+        }
+
+        private void AddDFFFiles(string fileName, HashSet<string> objectDFFNames, HashSet<string> onlyNames, List<RenderWareModelFile> newModels)
         {
             byte[] dataBytes = File.ReadAllBytes(fileName);
             foreach (var j in Archive.FromONEFile(ref dataBytes).Files)
-                AddDFF(j);
+                AddDFF(j, objectDFFNames, onlyNames, newModels);
         }
 
-        private void AddDFF(ArchiveFile j)
+        private void AddDFF(ArchiveFile j, HashSet<string> objectDFFNames, HashSet<string> onlyNames, List<RenderWareModelFile> newModels)
         {
-            if (ObjectDFFNames.Contains(j.Name))
+            if (objectDFFNames.Contains(j.Name))
             {
+                if (onlyNames != null && !onlyNames.Contains(j.Name))
+                    return;
+
                 RenderWareModelFile d = new RenderWareModelFile(j.Name);
                 byte[] dffData = j.DecompressThis();
 
                 try
                 {
                     d.SetForRendering(mainForm.renderer.Device, ReadFileMethods.ReadRenderWareFile(dffData), dffData);
-
-                    if (DFFModels.ContainsKey(j.Name))
-                    {
-                        foreach (SharpMesh mesh in DFFModels[j.Name].meshList)
-                            mesh.Dispose();
-
-                        DFFModels[j.Name] = d;
-                    }
-                    else
-                    {
-                        DFFModels.Add(j.Name, d);
-                    }
+                    newModels.Add(d);
                 }
                 catch (Exception ex)
                 {
@@ -99,7 +107,7 @@ namespace HeroesPowerPlant
                     MessageBox.Show($"RenderWareFile: Failed to open DFF model file; {j.Name} | Exception Message: {ex.Message}");
                 }
             }
-            else if (Path.GetExtension(j.Name).ToLower().Equals(".txd"))
+            else if (onlyNames == null && Path.GetExtension(j.Name).ToLower().Equals(".txd"))
             {
                 try
                 {
@@ -116,34 +124,61 @@ namespace HeroesPowerPlant
             }
         }
 
+        private void AddModels(List<RenderWareModelFile> newModels)
+        {
+            foreach (RenderWareModelFile d in newModels)
+            {
+                if (DFFModels.ContainsKey(d.fileName))
+                {
+                    foreach (SharpMesh mesh in DFFModels[d.fileName].meshList)
+                        mesh.Dispose();
+
+                    DFFModels[d.fileName] = d;
+                }
+                else
+                {
+                    DFFModels.Add(d.fileName, d);
+                }
+            }
+        }
+
         public void ClearSpecificObjectONEFile(string objectOneFileNameToClear)
         {
+            filePaths.Remove(objectOneFileNameToClear);
+
+            HashSet<string> removedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             byte[] dataBytes = File.ReadAllBytes(objectOneFileNameToClear);
             foreach (var j in Archive.FromONEFile(ref dataBytes).Files)
             {
-                if (ObjectDFFNames.Contains(j.Name))
+                if (DFFModels.ContainsKey(j.Name))
                 {
-                    DFFModels.TryGetValue(j.Name, out RenderWareModelFile d);
-
-                    if (DFFModels.ContainsKey(j.Name))
-                    {
-                        foreach (SharpMesh mesh in DFFModels[j.Name].meshList)
-                            mesh.Dispose();
-                        DFFModels.Remove(j.Name);
-                        ObjectDFFNames.Remove(j.Name);
-                    }
+                    foreach (SharpMesh mesh in DFFModels[j.Name].meshList)
+                        mesh.Dispose();
+                    DFFModels.Remove(j.Name);
+                    removedNames.Add(j.Name);
                 }
             }
-            filePaths.Remove(objectOneFileNameToClear);
+
+            if (removedNames.Count > 0)
+            {
+                List<RenderWareModelFile> restoredModels = new List<RenderWareModelFile>();
+                foreach (string s in filePaths)
+                    if (File.Exists(s))
+                        AddDFFFiles(s, ObjectDFFNames, removedNames, restoredModels);
+                AddModels(restoredModels);
+            }
+
+            foreach (var v in mainForm.LayoutEditors)
+                v.UpdateAllMatrices();
         }
 
         public void ClearObjectONEFiles()
         {
             Dispose();
 
-            filePaths = new HashSet<string>();
-            ObjectDFFNames = new HashSet<string>();
-            DFFModels = new Dictionary<string, RenderWareModelFile>();
+            filePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            ObjectDFFNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            DFFModels = new Dictionary<string, RenderWareModelFile>(StringComparer.OrdinalIgnoreCase);
         }
     }
 }
