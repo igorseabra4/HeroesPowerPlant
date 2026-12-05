@@ -17,6 +17,7 @@ namespace HeroesPowerPlant
         public string fileName;
 
         private const string DefaultTexture = "default";
+        private static readonly Vector3 lightDirection = Vector3.Normalize(new Vector3(0.35f, 0.85f, 0.4f));
         private byte[] rwSectionByteArray;
         private RWSection[] rwSectionArray;
 
@@ -196,7 +197,7 @@ namespace HeroesPowerPlant
         {
             if (AtomicSector.atomicSectorStruct.isNativeData)
             {
-                AddNativeData(device, AtomicSector.atomicSectorExtension, MaterialList, Matrix.Identity);
+                AddNativeData(device, AtomicSector.atomicSectorExtension, MaterialList, Matrix.Identity, false);
                 return;
             }
 
@@ -295,9 +296,12 @@ namespace HeroesPowerPlant
                     materialList.Add(DefaultTexture);
             }
 
+            bool hasLights = (g.geometryStruct.geometryFlags & GeometryFlags.hasLights) != 0;
+            bool hasNormals = (g.geometryStruct.geometryFlags & GeometryFlags.hasNormals) != 0;
+
             if ((g.geometryStruct.geometryFlags2 & GeometryFlags2.isNativeGeometry) != 0)
             {
-                AddNativeData(device, g.geometryExtension, materialList, transformMatrix);
+                AddNativeData(device, g.geometryExtension, materialList, transformMatrix, hasLights);
                 return;
             }
 
@@ -331,10 +335,25 @@ namespace HeroesPowerPlant
                     colorList.Add(new SharpDX.Color(c.R, c.G, c.B, c.A));
                 }
             }
+            else if (hasLights)
+            {
+                for (int i = 0; i < vertexList1.Count; i++)
+                    colorList.Add(new SharpDX.Color(0, 0, 0, 255));
+            }
             else
             {
                 for (int i = 0; i < vertexList1.Count; i++)
                     colorList.Add(new SharpDX.Color(1f, 1f, 1f, 1f));
+            }
+
+            if (hasLights && hasNormals)
+            {
+                int brightest = 0;
+                foreach (SharpDX.Color c in colorList)
+                    brightest = Math.Max(brightest, Math.Max(c.R, Math.Max(c.G, c.B)));
+
+                for (int i = 0; i < colorList.Count; i++)
+                    colorList[i] = LightVertex(colorList[i], Vector3.TransformNormal(normalList[i], transformMatrix), brightest);
             }
 
             if ((g.geometryStruct.geometryFlags & GeometryFlags.hasTextCoords) != 0)
@@ -389,7 +408,7 @@ namespace HeroesPowerPlant
             }
         }
 
-        void AddNativeData(SharpDevice device, Extension_0003 extension, List<string> MaterialStream, Matrix transformMatrix)
+        void AddNativeData(SharpDevice device, Extension_0003 extension, List<string> MaterialStream, Matrix transformMatrix, bool hasLights)
         {
             NativeDataGC n = null;
 
@@ -443,6 +462,13 @@ namespace HeroesPowerPlant
                 }
             }
 
+            if (normalList.Count == 0)
+                hasLights = false;
+
+            int brightest = 0;
+            foreach (RenderWareFile.Color c in colorList)
+                brightest = Math.Max(brightest, Math.Max(c.R, Math.Max(c.G, c.B)));
+
             List<VertexColoredTextured> vertexList = new List<VertexColoredTextured>();
             List<int> indexList = new List<int>();
             int k = 0;
@@ -474,7 +500,9 @@ namespace HeroesPowerPlant
                             else if (n.declarations[j].declarationType == Declarations.Color)
                             {
                                 color = new SharpDX.Color(colorList[objectList[j]].R, colorList[objectList[j]].G, colorList[objectList[j]].B, colorList[objectList[j]].A);
-                                if (color.A == 0 || (color.R == 0 && color.G == 0 && color.B == 0))
+                                if (hasLights)
+                                    color.A = 255;
+                                else if (color.A == 0 || (color.R == 0 && color.G == 0 && color.B == 0))
                                     color = new SharpDX.Color(255, 255, 255, 255);
                             }
                             else if (n.declarations[j].declarationType == Declarations.TextCoord)
@@ -490,6 +518,9 @@ namespace HeroesPowerPlant
                                         normalList[objectList[j]].Z);
                             }
                         }
+
+                        if (hasLights)
+                            color = LightVertex(color, Vector3.TransformNormal(normal, transformMatrix), brightest);
 
                         vertexList.Add(new VertexColoredTextured(position, textureCoordinate, color));
 
@@ -515,6 +546,20 @@ namespace HeroesPowerPlant
 
                 meshList.Add(SharpMesh.Create(device, vertexList.ToArray(), indexList.ToArray(), subSetList, SharpDX.Direct3D.PrimitiveTopology.TriangleStrip));
             }
+        }
+
+        private static SharpDX.Color LightVertex(SharpDX.Color color, Vector3 normal, int brightest)
+        {
+            if (Math.Max(color.R, Math.Max(color.G, color.B)) >= 16)
+            {
+                float scale = 255f / brightest;
+                return new SharpDX.Color((byte)(color.R * scale), (byte)(color.G * scale), (byte)(color.B * scale), color.A);
+            }
+
+            normal.Normalize();
+            float light = 0.4f + 0.5f * Math.Max(Vector3.Dot(normal, lightDirection), 0f);
+
+            return new SharpDX.Color(light, light, light, color.A / 255f);
         }
 
         public void Render(SharpDevice device)
