@@ -1,0 +1,41 @@
+name: Dev Build
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - master
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    name: Windows x86_64
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Get short commit hash
+        id: commit
+        run: echo "sha=$("${{ github.sha }}".Substring(0, 7))" >> $env:GITHUB_OUTPUT
+        shell: pwsh
+
+      - name: Publish
+        run: ./Publish.ps1 -Commit ${{ steps.commit.outputs.sha }}
+        shell: pwsh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: HeroesPowerPlant_${{ steps.commit.outputs.sha }}
+          path: artifacts/HeroesPowerPlant_${{ steps.commit.outputs.sha }}/
+          if-no-files-found: error

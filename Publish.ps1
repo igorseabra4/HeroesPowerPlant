@@ -1,19 +1,26 @@
 param(
     [string]$OutDir = (Join-Path $PSScriptRoot 'artifacts'),
-    [string]$Configuration = 'Release'
+    [string]$Configuration = 'Release',
+    [string]$Commit = ''
 )
 
 $ErrorActionPreference = 'Stop'
 
 $project = Join-Path $PSScriptRoot 'HeroesPowerPlant\HeroesPowerPlant.csproj'
-$version = dotnet msbuild $project -getProperty:Version
-$name = "HeroesPowerPlant_$version"
+$publishArgs = @()
+if ($Commit) {
+    $name = "HeroesPowerPlant_$Commit"
+    $publishArgs += "-p:HPPCommit=$Commit"
+} else {
+    $version = dotnet msbuild $project -getProperty:Version
+    $name = "HeroesPowerPlant_$version"
+}
 $stage = Join-Path $OutDir $name
 $zip = Join-Path $OutDir "$name.zip"
 
 Remove-Item $stage, $zip -Recurse -Force -ErrorAction SilentlyContinue
 
-dotnet publish $project -c $Configuration -o $stage -p:DebugType=none
+dotnet publish $project -c $Configuration -o $stage -p:DebugType=none @publishArgs
 if ($LASTEXITCODE -ne 0) { throw "Publish failed ($LASTEXITCODE)" }
 
 Remove-Item (Join-Path $stage 'csharp-prs.targets')

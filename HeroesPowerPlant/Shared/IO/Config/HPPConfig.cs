@@ -20,7 +20,11 @@ public class HPPConfig
     public string LastProjectPath { get; set; }
     public bool AutomaticallyLoadLastConfig { get; set; } = true;
     public bool AutomaticallySaveConfig { get; set; } = true;
+#if DEV_BUILD
+    public bool CheckForUpdatesOnStartup { get; set; } = false;
+#else
     public bool CheckForUpdatesOnStartup { get; set; } = true;
+#endif
     public DateTime LastCheckedForUpdate = DateTime.MinValue;
     public bool VSync { get; set; } = true;
     public bool LimitFPS { get; set; } = true;

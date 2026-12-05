@@ -15,6 +15,11 @@
 		<Product>Heroes Power Plant</Product>
 		<Copyright>Copyright © 2018+ igorseabra4 + friends</Copyright>
 	</PropertyGroup>
+	<PropertyGroup Condition="'$(HPPCommit)' != ''">
+		<InformationalVersion>$(HPPCommit)</InformationalVersion>
+		<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+		<DefineConstants>$(DefineConstants);DEV_BUILD</DefineConstants>
+	</PropertyGroup>
 	<ItemGroup>
 		<Compile Update="CameraEditor\CameraEditor.cs">
 			<SubType>Form</SubType>
