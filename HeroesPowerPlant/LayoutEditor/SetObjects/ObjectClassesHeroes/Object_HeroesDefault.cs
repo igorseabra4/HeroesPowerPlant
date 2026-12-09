@@ -88,7 +88,7 @@ namespace HeroesPowerPlant.LayoutEditor
             set
             {
                 var result = new List<byte>();
-                foreach (int i in value)
+                foreach (float i in value)
                     result.AddRange(Enumerable.Reverse(BitConverter.GetBytes(i)));
                 MiscSettingBytes = result.ToArray();
             }
